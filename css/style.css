@@ -63,3 +63,29 @@ select { background: #0f1419; color: var(--text); border: 1px solid var(--line);
 .heat td { text-align: center; font-variant-numeric: tabular-nums; padding: 5px 6px; }
 ol.rank { margin: 0; padding-left: 22px; } ol.rank li { padding: 3px 0; }
 ol.rank li span.v { float: right; font-variant-numeric: tabular-nums; color: var(--muted); }
+
+/* sticky name column while scrolling tables sideways */
+.scroll table:not(.stick2) td:first-child, .scroll table:not(.stick2) th:first-child,
+.stick2 td:nth-child(-n+2), .stick2 th:nth-child(-n+2) { position: sticky; background: var(--panel); z-index: 1; }
+.scroll table:not(.stick2) td:first-child, .scroll table:not(.stick2) th:first-child { left: 0; }
+.stick2 td:nth-child(1), .stick2 th:nth-child(1) { left: 0; min-width: 36px; width: 36px; }
+.stick2 td:nth-child(2), .stick2 th:nth-child(2) { left: 36px; box-shadow: 1px 0 0 var(--line); }
+tbody tr:hover td:first-child, .stick2 tbody tr:hover td:nth-child(2) { background: #1e2731; }
+
+@media (max-width: 640px) {
+  body { font-size: 14px; }
+  header { padding: 14px 14px 6px; }
+  h1 { font-size: 21px; }
+  nav { padding: 0 8px; flex-wrap: nowrap; overflow-x: auto; }
+  nav button { padding: 10px 10px; white-space: nowrap; }
+  main { padding: 12px 10px 40px; }
+  .panel { padding: 10px; }
+  .panel.scroll { padding-left: 0; padding-right: 0; }
+  .grid { grid-template-columns: 1fr; }
+  th, td { padding: 6px 5px; }
+  td.l .muted.small { display: none; }
+  td.l b { display: inline-block; max-width: 130px; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
+  .big { font-size: 20px; }
+  .controls > label, select { width: 100%; }
+  .banner .trophy { font-size: 28px; }
+}

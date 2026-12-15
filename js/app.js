@@ -40,7 +40,7 @@
         return `<tr><td>${r.rank}</td><td class="l"><b>${esc(t.name)}</b> <span class="muted small">${esc(t.owner)}</span></td>
           <td>${recStr(r)}</td><td>${f2(r.pf)}</td><td>${f2(r.pa)}</td><td>${recStr(ap)}</td><td>${recStr({ w: r.w + md.w, l: r.l + md.l, t: r.t + md.t })}</td></tr>`;
       }).join('');
-      return `${champ}<div class="panel scroll"><table><thead><tr>${th('rank', '#')}${th('team', 'Team', 'l')}${th('record', 'Record')}${th('pf', 'PF')}${th('pa', 'PA')}
+      return `${champ}<div class="panel scroll"><table class="stick2"><thead><tr>${th('rank', '#')}${th('team', 'Team', 'l')}${th('record', 'Record')}${th('pf', 'PF')}${th('pa', 'PA')}
         ${th('allplay', 'All-Play', '', 'Record if you played every team every week')}${th('median', 'w/ Median', '', 'Matchup record + median record')}</tr></thead>
         <tbody>${rows}</tbody></table></div>
         <p class="muted small">Sorted by win % then points for. Regular season only.</p>`;
@@ -81,7 +81,7 @@
       }).join('');
       const meds = A.weeks.map((w) => `<th>${w}</th>`).join('');
       return `<div class="panel scroll"><p class="muted small" style="margin-top:0">Each week you play your normal matchup <i>and</i> get a win for beating the league median score (a loss for being below it). Combined = matchup record + median record (two games per week), sorted by combined win %.</p>
-        <table><thead><tr><th>#</th><th class="l">Team</th><th title="Matchup record + median record">Combined</th><th>Matchup</th><th>Median</th><th class="l">Median, week by week</th></tr></thead><tbody>${rows}</tbody></table></div>
+        <table class="stick2"><thead><tr><th>#</th><th class="l">Team</th><th title="Matchup record + median record">Combined</th><th>Matchup</th><th>Median</th><th class="l">Median, week by week</th></tr></thead><tbody>${rows}</tbody></table></div>
         <div class="panel scroll"><h3>Weekly median score</h3><table class="heat"><thead><tr>${meds}</tr></thead><tbody><tr>${A.weeks.map((w) => `<td>${f1(A.weekMedian[w])}</td>`).join('')}</tr></tbody></table></div>`;
     },
 

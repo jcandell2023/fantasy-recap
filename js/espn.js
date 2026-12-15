@@ -42,6 +42,8 @@
       season: raw.seasonId || '',
       teams,
       matchups,
+      lineups: raw.lineups || null,
+      slotCounts: (raw.settings && raw.settings.rosterSettings && raw.settings.rosterSettings.lineupSlotCounts) || raw.slotCounts || null,
     };
   }
 

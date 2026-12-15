@@ -64,6 +64,15 @@ select { background: #0f1419; color: var(--text); border: 1px solid var(--line);
 ol.rank { margin: 0; padding-left: 22px; } ol.rank li { padding: 3px 0; }
 ol.rank li span.v { float: right; font-variant-numeric: tabular-nums; color: var(--muted); }
 
+/* lineups */
+.lucell { cursor: pointer; text-align: center; font-variant-numeric: tabular-nums; }
+.lucell:hover { outline: 2px solid var(--accent); outline-offset: -2px; }
+.lucell.lostwin { box-shadow: inset 0 0 0 2px var(--gold); font-weight: 700; }
+.lucell.sel { outline: 2px solid #fff; outline-offset: -2px; }
+.clickable { cursor: pointer; } .clickable:hover { background: #1e2731; }
+.gold { color: var(--gold); }
+.stick2 td.l.muted, td.muted { color: var(--muted); }
+
 /* sticky name column while scrolling tables sideways */
 .scroll table:not(.stick2) td:first-child, .scroll table:not(.stick2) th:first-child,
 .stick2 td:nth-child(-n+2), .stick2 th:nth-child(-n+2) { position: sticky; background: var(--panel); z-index: 1; }

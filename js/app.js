@@ -6,11 +6,11 @@
   const signed = (x, d = 1) => `<span class="${x > 0.005 ? 'pos' : x < -0.005 ? 'neg' : ''}">${x > 0 ? '+' : ''}${x.toFixed(d)}</span>`;
 
   let data, A;
-  const state = { tab: 'standings', sort: { key: 'rank', dir: -1 }, swapScore: null, swapSched: null, h2hA: null, h2hB: null };
+  const state = { tab: 'standings', sort: { key: 'rank', dir: -1 }, swapScore: null, swapSched: null, h2hA: null, h2hB: null, luTeam: null, luWeek: null };
 
   const tabs = [
     ['standings', 'Standings'], ['h2h', 'Head to Head'],
-    ['median', 'Median Scoring'], ['swap', 'Schedule Swap'], ['stats', 'More Stats'],
+    ['median', 'Median Scoring'], ['swap', 'Schedule Swap'], ['lineups', 'Lineups'], ['stats', 'More Stats'],
   ];
 
   const name = (id) => esc(A.byId[id].name);
@@ -109,6 +109,65 @@
         <table class="matrix"><thead><tr><th></th>${head}</tr></thead><tbody>${body}<tr><td class="l muted">Avg wins</td>${avgRow}</tr></tbody></table></div>`;
     },
 
+    lineups() {
+      const LU = A.lineups;
+      if (!LU) return '<div class="panel">No lineup data in this league\'s file.</div>';
+      const order = [...A.ids].sort((a, b) => LU.byTeam[b].eff - LU.byTeam[a].eff);
+      const lo = 0.6, effHeat = (e) => heat(Math.max(0, Math.min(1, (e - lo) / (1 - lo))));
+      const wks = A.weeks.filter((w) => LU.rows.some((r) => r.week === w));
+      const sel = state.luTeam != null && LU.byTeam[state.luTeam] ? LU.byTeam[state.luTeam].weeks[state.luWeek] : null;
+      const rows = order.map((id, i) => {
+        const t = LU.byTeam[id];
+        const cells = wks.map((w) => {
+          const x = t.weeks[w]; if (!x) return '<td>–</td>';
+          const cls = 'lucell' + (x.winLost ? ' lostwin' : '') + (sel && sel === x ? ' sel' : '');
+          return `<td class="${cls}" data-lt="${id}" data-lw="${w}" style="${effHeat(x.eff)}" title="${f1(x.actual)} of ${f1(x.optimal)}${x.winLost ? ' – a better lineup would have won' : ''}">${Math.round(x.eff * 100)}</td>`;
+        }).join('');
+        return `<tr><td>${i + 1}</td><td class="l"><b>${name(id)}</b></td><td><b>${f1(t.eff * 100)}%</b></td><td>${f1(t.actual)}</td><td>${f1(t.optimal)}</td>
+          <td>${f1(t.left)}</td><td>${t.winsLost}</td>${cells}</tr>`;
+      }).join('');
+
+      const SLOT = { 0: 'QB', 2: 'RB', 3: 'RB/WR', 4: 'WR', 5: 'WR/TE', 6: 'TE', 7: 'OP', 16: 'D/ST', 17: 'K', 20: 'Bench', 21: 'IR', 23: 'FLEX' };
+      const slot = (n) => SLOT[n] || `Slot ${n}`;
+      let detail = '<p class="muted" style="margin:0">Click any week to see that lineup and the best one.</p>';
+      if (sel) {
+        const best = new Set(sel.picks.map((p) => p.player));
+        const isStarter = (p) => p.s !== 20 && p.s !== 21;
+        const started = sel.players.filter(isStarter).sort((a, b) => a.s - b.s);
+        const startedSet = new Set(started);
+        const benched = sel.players.filter((p) => !isStarter(p)).sort((a, b) => b.p - a.p);
+        const row = (label, p, cls = '') => `<tr><td class="l muted">${label}</td><td class="l ${cls}">${esc(p.n)}</td><td class="${cls}">${f2(p.p)}</td></tr>`;
+        const won = sel.oppScore != null ? sel.actual > sel.oppScore : null;
+        const result = sel.opp == null ? '' : `${won ? 'Won' : 'Lost'} ${f2(sel.actual)}–${f2(sel.oppScore)} vs ${name(sel.opp)}. `
+          + (sel.winLost ? `<b class="pos">The best lineup (${f2(sel.optimal)}) would have won this game.</b>` : '');
+        detail = `<h3>${name(state.luTeam)} · Week ${state.luWeek} · ${f1(sel.eff * 100)}% efficient</h3>
+          <p style="margin-top:0">${result}</p>
+          <div class="grid">
+            <div><h3>Actual lineup (${f2(sel.actual)})</h3><table><tbody>
+              ${started.map((p) => row(slot(p.s), p, best.has(p) ? '' : 'neg')).join('')}
+              ${benched.map((p) => row('Bench', p, best.has(p) ? 'pos' : 'muted')).join('')}</tbody></table>
+              <p class="muted small">Red = started but not in the best lineup. Green = benched but should have started.</p></div>
+            <div><h3>Best possible lineup (${f2(sel.optimal)})</h3><table><tbody>
+              ${sel.picks.map((x) => row(slot(x.slot), x.player, startedSet.has(x.player) ? '' : 'pos')).join('')}</tbody></table></div>
+          </div>`;
+      }
+
+      const lst = (arr, fn, attr) => `<ol class="rank">${arr.slice(0, 5).map((x) => `<li ${attr ? `class="clickable" data-lt="${x.id}" data-lw="${x.week}"` : ''}>${fn(x)}</li>`).join('')}</ol>`;
+      const worstWeeks = [...LU.rows].sort((a, b) => (b.optimal - b.actual) - (a.optimal - a.actual));
+      const bestWeeks = [...LU.rows].sort((a, b) => b.eff - a.eff || b.actual - a.actual);
+      const lostGames = LU.rows.filter((x) => x.winLost).sort((a, b) => (b.optimal - b.oppScore) - (a.optimal - a.oppScore));
+      return `<div class="panel scroll"><p class="muted small" style="margin-top:0">Efficiency = points you scored ÷ the most points your roster could have scored with the best legal lineup that week. Wins lost = games you lost that your best lineup would have won. Weekly cells are efficiency %; <span class="gold">gold outlined</span> cells are games a better lineup would have won. Click a cell for details.</p>
+        <table class="stick2"><thead><tr><th>#</th><th class="l">Team</th><th>Eff</th><th>Pts</th><th>Best</th><th title="Best minus actual">Left</th><th title="Games lost that a perfect lineup would have won">Wins lost</th>${wks.map((w) => `<th>${w}</th>`).join('')}</tr></thead>
+        <tbody>${rows}</tbody></table></div>
+        <div class="panel" id="lu-detail">${detail}</div>
+        <div class="grid">
+          <div class="panel"><h3>Games lost to lineup mistakes (${lostGames.length})</h3>${lostGames.length ? `<ol class="rank">${lostGames.slice(0, 12).map((x) => `<li class="clickable" data-lt="${x.id}" data-lw="${x.week}">${name(x.id)} <span class="muted small">wk ${x.week} vs ${name(x.opp)}</span><br><span class="muted small">Lost ${f2(x.actual)}–${f2(x.oppScore)}; best lineup ${f2(x.optimal)}</span></li>`).join('')}</ol>` : '<p class="muted">None.</p>'}</div>
+          <div class="panel"><h3>Worst start/sit decisions</h3>${lst(LU.worstSwaps, (x) => `${name(x.id)} <span class="muted small">wk ${x.week}</span><br><span class="muted small">Started ${esc(x.swap.started)} (${f1(x.swap.startedPts)}) over ${esc(x.swap.benched)} (${f1(x.swap.benchedPts)})</span><span class="v">−${f1(x.swap.gain)}</span>`, true)}</div>
+          <div class="panel"><h3>Most points left on the bench (one week)</h3>${lst(worstWeeks, (x) => `${name(x.id)} <span class="muted small">wk ${x.week}</span><span class="v">−${f1(x.optimal - x.actual)}</span>`, true)}</div>
+          <div class="panel"><h3>Most efficient weeks</h3>${lst(bestWeeks, (x) => `${name(x.id)} <span class="muted small">wk ${x.week}</span><span class="v">${f1(x.eff * 100)}%</span>`, true)}</div>
+        </div>`;
+    },
+
     stats() {
       const top = (arr, n, fn) => `<ol class="rank">${arr.slice(0, n).map((x) => `<li>${fn(x)}</li>`).join('')}</ol>`;
       const tw = (x) => `${name(x.id)} <span class="muted small">wk ${x.week}</span><span class="v">${f2(x.pts)}</span>`;
@@ -152,7 +211,7 @@
 
   // ---------- wiring
   function render() {
-    $('#tabs').innerHTML = tabs.map(([k, l]) => `<button data-tab="${k}" class="${k === state.tab ? 'on' : ''}">${l}</button>`).join('');
+    $('#tabs').innerHTML = tabs.filter(([k]) => k !== 'lineups' || A.lineups).map(([k, l]) => `<button data-tab="${k}" class="${k === state.tab ? 'on' : ''}">${l}</button>`).join('');
     $('#view').innerHTML = views[state.tab]();
     $('#title').textContent = data.name || 'Season Recap';
     $('#subtitle').textContent = `${data.season || ''} · ${A.teams.length} teams · ${A.weeks.length} regular season weeks`;
@@ -161,6 +220,8 @@
   document.addEventListener('click', (e) => {
     const tab = e.target.closest('[data-tab]');
     if (tab) { state.tab = tab.dataset.tab; location.hash = state.tab; render(); return; }
+    const lc = e.target.closest('[data-lt]');
+    if (lc) { state.luTeam = +lc.dataset.lt; state.luWeek = +lc.dataset.lw; render(); $('#lu-detail').scrollIntoView({ behavior: 'smooth', block: 'nearest' }); return; }
     const so = e.target.closest('th[data-sort]');
     if (so) {
       const k = so.dataset.sort, cur = state.sort;

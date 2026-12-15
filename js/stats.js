@@ -11,6 +11,39 @@
     return n % 2 ? s[(n - 1) / 2] : (s[n / 2 - 1] + s[n / 2]) / 2;
   };
 
+  // ---- lineup analysis. Slot ids: 20 = bench, 21 = IR; every other slot with a count > 0 is a starting slot.
+  const BENCH = 20, IR = 21;
+  const eligible = (p, slot) => (p.e || []).includes(slot);
+  function startingSlots(counts) {
+    const out = [];
+    Object.keys(counts).forEach((k) => { if (+k !== BENCH && +k !== IR) for (let i = 0; i < counts[k]; i++) out.push(+k); });
+    return out;
+  }
+  // Best possible total: fill the most restrictive slots first, taking the highest scorer each time.
+  function optimalLineup(players, slots) {
+    const pool = players.filter((p) => p.s !== IR);
+    const order = [...slots].sort((a, b) => pool.filter((p) => eligible(p, a)).length - pool.filter((p) => eligible(p, b)).length);
+    const used = new Set(); let total = 0; const picks = [];
+    order.forEach((slot) => {
+      let best = -1;
+      pool.forEach((p, i) => { if (!used.has(i) && eligible(p, slot) && (best < 0 || p.p > pool[best].p)) best = i; });
+      if (best >= 0) { used.add(best); total += pool[best].p; picks.push({ slot, player: pool[best] }); }
+    });
+    picks.sort((a, b) => slots.indexOf(a.slot) - slots.indexOf(b.slot));
+    return { total, picks };
+  }
+  // Biggest single start/sit mistake: a benched player who out-scored a starter he could have replaced.
+  function worstSwap(players) {
+    let w = null;
+    players.filter((p) => p.s !== BENCH && p.s !== IR).forEach((st) => {
+      players.filter((p) => p.s === BENCH && eligible(p, st.s)).forEach((b) => {
+        const gain = b.p - st.p;
+        if (gain > 0 && (!w || gain > w.gain)) w = { started: st.n, startedPts: st.p, benched: b.n, benchedPts: b.p, gain };
+      });
+    });
+    return w;
+  }
+
   function analyze(data) {
     const teams = data.teams;
     const ids = teams.map((t) => t.id);
@@ -145,6 +178,31 @@
       };
     });
 
+    // ---- lineup efficiency (only when lineup data is present)
+    let lineups = null;
+    if (data.lineups && data.lineups.length && data.slotCounts) {
+      const slots = startingSlots(data.slotCounts);
+      const rows = [];
+      data.lineups.forEach((l) => {
+        if (!weeks.includes(l.week) || !byId[l.t]) return;
+        const actual = l.players.filter((p) => p.s !== BENCH && p.s !== IR).reduce((s, p) => s + p.p, 0);
+        const best = optimalLineup(l.players, slots);
+        const optimal = Math.max(actual, best.total);
+        const o = opp[l.t][l.week], oppScore = o != null ? score[o][l.week] : null;
+        rows.push({ id: l.t, week: l.week, actual, optimal, players: l.players, picks: best.picks, opp: o, oppScore, eff: optimal ? actual / optimal : 1, swap: worstSwap(l.players),
+          // lost a game that the best possible lineup would have won
+          winLost: oppScore != null && score[l.t][l.week] < oppScore && optimal > oppScore });
+      });
+      const byTeam = {};
+      ids.forEach((id) => {
+        const r = rows.filter((x) => x.id === id);
+        const actual = r.reduce((s, x) => s + x.actual, 0), optimal = r.reduce((s, x) => s + x.optimal, 0);
+        byTeam[id] = { actual, optimal, left: optimal - actual, eff: optimal ? actual / optimal : 0, winsLost: r.filter((x) => x.winLost).length,
+          weeks: Object.fromEntries(r.map((x) => [x.week, x])) };
+      });
+      lineups = { rows, byTeam, worstSwaps: rows.filter((x) => x.swap).sort((a, b) => b.swap.gain - a.swap.gain) };
+    }
+
     // who "should" have made the playoffs by all-play record
     const nPlayoff = playoffTeams.size;
     const byAllPlay = [...ids].sort((a, b) => pct(allPlay[b]) - pct(allPlay[a]) || standings[b].pf - standings[a].pf);
@@ -154,7 +212,7 @@
 
     return { teams, ids, byId, weeks, score, opp, table, standings, rounds, playoffTeams, champion, runnerUp,
       winnerOf, loserOf, h2h, allPlay, weekMedian, medianRec, swap, swapMatrix, topScores, lowScores,
-      blowouts, closest, weeklyHigh, weeklyLow, streaks, profile, byAllPlay, robbed, lucky, nPlayoff,
+      blowouts, closest, weeklyHigh, weeklyLow, streaks, profile, lineups, byAllPlay, robbed, lucky, nPlayoff,
       pct, hasConsolation: data.matchups.some((m) => m.type !== 'regular' && m.type !== 'winners') };
   }
 

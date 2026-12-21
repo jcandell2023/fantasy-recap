@@ -8,15 +8,15 @@ recap/
   css/  js/               shared code used by every league
   bpbg/                   -> https://<host>/bpbg/
     index.html
-    data/league.js        this league's data
-  new-league-template/    copy this to add a league (delete or don't publish it if you prefer)
+    data/league.js        this league's current-season data
+    data/history.js       past seasons (optional; `window.LEAGUE_HISTORY = null;` if none)
 ```
-Tabs: Standings, Head to Head, Median Scoring, Schedule Swap, Lineups (only if lineup data is included), More Stats.
+Tabs: Standings, Head to Head, Median Scoring, Schedule Swap, Lineups (only if lineup data is included), More Stats, History (only if past seasons are included).
 Leagues are not linked from anywhere and pages are marked `noindex`; anyone with a league's URL can view it, so treat the URL as the "password".
 
 ## Adding a league
-1. Copy `new-league-template/` to a new folder named for the league (this becomes the URL, e.g. `smithfamily`; use lowercase letters, numbers, dashes).
-2. Put that league's data in the new folder's `data/league.js` (see below).
+1. Copy an existing league folder (e.g. `bpbg/`) to a new folder named for the league (this becomes the URL, e.g. `smithfamily`; use lowercase letters, numbers, dashes).
+2. Put that league's data in the new folder's `data/league.js` (see below) and set `data/history.js` to `window.LEAGUE_HISTORY = null;` (or add past seasons, see below).
 3. Publish the whole `recap/` folder. Share `https://<host>/smithfamily/` (keep the trailing slash).
 
 ## Updating the data
@@ -62,6 +62,33 @@ Lineups come from a different ESPN view (`mBoxscore`) that must be requested onc
 Without lineup data the Lineups tab is simply hidden. Efficiency = points scored ÷ best possible lineup (judged after the fact from each player's eligible slots; IR players excluded; regular season only).
 
 The raw ESPN response is used as-is; the page converts it itself (`js/espn.js`). Games not yet played are ignored, so you can refresh mid-season.
+
+### Past seasons (enables the History tab)
+Past seasons use the same three views, one request per year (ESPN's current API only has seasons from 2018 on). Run this once a year after the season ends, the same way as the lineup snippet (logged in on a `fantasy.espn.com` page, edit the first line). It downloads `history.js`; put it in the league's `data/` folder. Years that fail to load are skipped. Each season is trimmed to the few fields the tab needs (~15 KB per year).
+
+```js
+(async () => {
+  const LEAGUE_ID = 'YOUR_LEAGUE_ID', FIRST = 2018, LAST = new Date().getFullYear() - 1;
+  const out = {};
+  for (let y = FIRST; y <= LAST; y++) {
+    try {
+      const r = await fetch(`https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl/seasons/${y}/segments/0/leagues/${LEAGUE_ID}?view=mTeam&view=mMatchupScore&view=mSettings`, { credentials: 'include' });
+      if (!r.ok) throw new Error(r.status);
+      let j = await r.json(); if (Array.isArray(j)) j = j[0];
+      out[y] = { seasonId: j.seasonId, settings: { name: j.settings.name },
+        teams: j.teams.map((t) => ({ id: t.id, name: t.name, location: t.location, nickname: t.nickname, abbrev: t.abbrev, owners: t.owners, playoffSeed: t.playoffSeed, rankCalculatedFinal: t.rankCalculatedFinal })),
+        members: (j.members || []).map((m) => ({ id: m.id, displayName: m.displayName, firstName: m.firstName, lastName: m.lastName })),
+        schedule: j.schedule.map((m) => ({ matchupPeriodId: m.matchupPeriodId, playoffTierType: m.playoffTierType, winner: m.winner,
+          home: m.home && { teamId: m.home.teamId, totalPoints: m.home.totalPoints }, away: m.away && { teamId: m.away.teamId, totalPoints: m.away.totalPoints } })) };
+      console.log('ok', y);
+    } catch (e) { console.warn('skipped', y, e.message); }
+  }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob(['window.LEAGUE_HISTORY = ' + JSON.stringify(out) + ';\n'], { type: 'text/javascript' }));
+  a.download = 'history.js'; document.body.appendChild(a); a.click(); a.remove();
+})();
+```
+Managers are matched across years by ESPN display name, so someone who changes their ESPN username shows up as two people. A season only appears once it has a decided final.
 
 ### Hand-built format (optional)
 ```json

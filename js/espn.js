@@ -12,10 +12,17 @@
     return raw && Array.isArray(raw.schedule) && Array.isArray(raw.teams) && !Array.isArray(raw.matchups);
   }
 
+  // Optional root.LEAGUE_PEOPLE = { "Real Name": ["espnDisplayName", "otherAccount", ...] }
+  const alias = {};
+  Object.keys(root.LEAGUE_PEOPLE || {}).forEach((person) => {
+    [].concat(root.LEAGUE_PEOPLE[person]).forEach((a) => { alias[String(a).toLowerCase()] = person; });
+  });
+
   function fromEspn(raw) {
     const members = {};
     (raw.members || []).forEach((m) => {
-      members[m.id] = m.displayName || [m.firstName, m.lastName].filter(Boolean).join(' ');
+      const disp = m.displayName || [m.firstName, m.lastName].filter(Boolean).join(' ');
+      members[m.id] = alias[disp.toLowerCase()] || alias[String(m.id).toLowerCase()] || disp;
     });
     const teams = raw.teams.map((t) => ({
       id: t.id,
@@ -23,6 +30,7 @@
       owner: (t.owners && members[t.owners[0]]) || t.abbrev || '',
       abbrev: t.abbrev || String(t.id),
       seed: t.playoffSeed && t.playoffSeed > 0 ? t.playoffSeed : null,
+      finalRank: t.rankCalculatedFinal > 0 ? t.rankCalculatedFinal : null,
     }));
     const matchups = [];
     raw.schedule.forEach((m) => {

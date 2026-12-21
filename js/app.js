@@ -5,12 +5,12 @@
   const recStr = (r) => `${r.w}-${r.l}${r.t ? '-' + r.t : ''}`;
   const signed = (x, d = 1) => `<span class="${x > 0.005 ? 'pos' : x < -0.005 ? 'neg' : ''}">${x > 0 ? '+' : ''}${x.toFixed(d)}</span>`;
 
-  let data, A;
-  const state = { tab: 'standings', sort: { key: 'rank', dir: -1 }, swapScore: null, swapSched: null, h2hA: null, h2hB: null, luTeam: null, luWeek: null };
+  let data, A, H = []; // H = completed seasons for the History tab, newest first
+  const state = { tab: 'standings', sort: { key: 'rank', dir: -1 }, swapScore: null, swapSched: null, h2hA: null, h2hB: null, luTeam: null, luWeek: null, histYear: null, hsort: { m: null, s: null } };
 
   const tabs = [
     ['standings', 'Standings'], ['h2h', 'Head to Head'],
-    ['median', 'Median Scoring'], ['swap', 'Schedule Swap'], ['lineups', 'Lineups'], ['stats', 'More Stats'],
+    ['median', 'Median Scoring'], ['swap', 'Schedule Swap'], ['lineups', 'Lineups'], ['stats', 'More Stats'], ['history', 'History'],
   ];
 
   const name = (id) => esc(A.byId[id].name);
@@ -168,6 +168,75 @@
         </div>`;
     },
 
+    history() {
+      const S = H.find((x) => x.season === state.histYear) || H[0], SA = S.A;
+      const nm = (X, id) => esc(X.A.byId[id].name), ow = (X, id) => esc(X.A.byId[id].owner || '');
+      const champRows = H.map((X) => {
+        const c = X.A.champion;
+        return `<tr class="clickable${X === S ? ' picked' : ''}" data-hy="${X.season}"><td class="l">${X.season}</td>
+          <td class="l">🏆 <b>${nm(X, c)}</b> <span class="muted small">${ow(X, c)}</span></td></tr>`;
+      }).join('');
+
+      const M = {};
+      H.forEach((X) => X.A.ids.forEach((id) => {
+        const t = X.A.byId[id], key = t.owner || t.name, st = X.A.standings[id];
+        const m = M[key] || (M[key] = { name: key, seasons: 0, titles: [], finals: 0, playoffs: 0, w: 0, l: 0, t: 0 });
+        m.seasons++; m.w += st.w; m.l += st.l; m.t += st.t;
+        if (X.A.playoffTeams.has(id)) m.playoffs++;
+        if (id === X.A.champion) m.titles.push(X.season);
+        if (id === X.A.champion || id === X.A.runnerUp) m.finals++;
+      }));
+      const hth = (g, k, label, cls = '', title = '') => { const c = state.hsort[g]; return `<th class="sortable ${cls}" data-hs="${g}:${k}" title="${title}">${label}${c && c.key === k ? (c.dir > 0 ? ' ▲' : ' ▼') : ''}</th>`; };
+      const hsort = (g, arr, keys) => {
+        const c = state.hsort[g], kf = c && keys[c.key];
+        return kf ? [...arr].sort((x, y) => (kf(x) > kf(y) ? 1 : kf(x) < kf(y) ? -1 : 0) * c.dir) : arr;
+      };
+      const mgrs = Object.values(M).sort((a, b) => b.titles.length - a.titles.length || b.finals - a.finals || A.pct(b) - A.pct(a));
+      const mrows = hsort('m', mgrs, { name: (m) => m.name.toLowerCase(), titles: (m) => m.titles.length, finals: (m) => m.finals, playoffs: (m) => m.playoffs / m.seasons, record: (m) => A.pct(m), pct: (m) => A.pct(m) }).map((m) =>
+        `<tr><td class="l"><b>${esc(m.name)}</b></td><td>${m.titles.length}${m.titles.length ? ` <span class="muted small">(${m.titles.sort().join(', ')})</span>` : ''}</td>
+          <td>${m.finals}</td><td>${m.playoffs}/${m.seasons}</td><td>${recStr(m)}</td><td>${f1(A.pct(m) * 100)}%</td></tr>`).join('');
+
+      const ranked = SA.teams.every((t) => t.finalRank);
+      const base = ranked ? [...SA.teams].sort((a, b) => a.finalRank - b.finalRank).map((t) => SA.standings[t.id]) : SA.table;
+      const order = hsort('s', base, { final: (r) => SA.byId[r.id].finalRank || 99, reg: (r) => r.rank, team: (r) => SA.byId[r.id].name.toLowerCase(), record: (r) => SA.pct(r), pf: (r) => r.pf, pa: (r) => r.pa, playoffs: (r) => (SA.playoffTeams.has(r.id) ? 1 : 0) });
+      const srows = order.map((r) => {
+        const t = SA.byId[r.id];
+        return `<tr><td>${ranked ? t.finalRank : '–'}</td><td>${r.rank}</td><td class="l"><b>${esc(t.name)}</b> <span class="muted small">${esc(t.owner)}</span></td>
+          <td>${recStr(r)}</td><td>${f2(r.pf)}</td><td>${f2(r.pa)}</td><td>${SA.playoffTeams.has(r.id) ? '✓' : ''}</td></tr>`;
+      }).join('');
+
+      const seed = (id) => SA.standings[id].seed;
+      const side = (id, pts, win) => `<div class="side ${win ? 'w' : 'l'}"><span><span class="seed">${seed(id)}</span>${nm(S, id)}</span><span>${f2(pts)}</span></div>`;
+      const game = (m) => {
+        const hw = m.homeScore >= m.awayScore;
+        const [a, b] = seed(m.home) <= seed(m.away) ? [[m.home, m.homeScore, hw], [m.away, m.awayScore, !hw]] : [[m.away, m.awayScore, !hw], [m.home, m.homeScore, hw]];
+        return `<div class="game">${side(...a)}${side(...b)}</div>`;
+      };
+      const n = SA.rounds.length;
+      const cols = SA.rounds.map((ms, i) => {
+        const label = i === n - 1 ? 'Championship' : i === n - 2 ? 'Semifinals' : i === n - 3 ? 'Quarterfinals' : `Round ${i + 1}`;
+        let byes = '';
+        if (i === 0 && SA.rounds[1]) {
+          const played = new Set(ms.flatMap((m) => [m.home, m.away]));
+          const next = [...new Set(SA.rounds[1].flatMap((m) => [m.home, m.away]))].filter((id) => !played.has(id)).sort((a, b) => seed(a) - seed(b));
+          byes = next.map((id) => `<div class="game bye"><div class="side"><span><span class="seed">${seed(id)}</span>${nm(S, id)}</span><span class="muted">BYE</span></div></div>`).join('');
+        }
+        return `<div class="round"><h4>${label}</h4><div class="games">${byes}${ms.map(game).join('')}</div></div>`;
+      }).join('');
+      const trophy = `<div class="round"><h4>Champion</h4><div class="games"><div class="game"><div class="side w">🏆 ${nm(S, SA.champion)}</div></div></div></div>`;
+
+      return `<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(380px,1fr))">
+          <div class="panel scroll"><h3>Champions</h3><table><thead><tr><th class="l">Year</th><th class="l">Champion</th></tr></thead><tbody>${champRows}</tbody></table>
+            <p class="muted small">Click a year to see that season below.</p></div>
+          <div class="panel scroll"><h3>Managers (matched by owner name)</h3><table><thead><tr>${hth('m', 'name', 'Manager', 'l')}${hth('m', 'titles', 'Titles')}${hth('m', 'finals', 'Finals')}${hth('m', 'playoffs', 'Playoffs')}${hth('m', 'record', 'Reg. season')}${hth('m', 'pct', 'Win %')}</tr></thead><tbody>${mrows}</tbody></table></div>
+        </div>
+        <div class="panel" id="hist-detail" style="margin-top:16px"><h2>${S.season} season</h2>
+          <div class="scroll"><table class="stick2"><thead><tr>${hth('s', 'final', 'Final', '', 'Final finish (from ESPN)')}${hth('s', 'reg', 'Reg.', '', 'Regular season rank')}${hth('s', 'team', 'Team', 'l')}${hth('s', 'record', 'Record')}${hth('s', 'pf', 'PF')}${hth('s', 'pa', 'PA')}${hth('s', 'playoffs', 'Playoffs')}</tr></thead><tbody>${srows}</tbody></table></div>
+          <h3 style="margin-top:18px">Playoff bracket</h3>
+          ${n ? `<div class="bracket">${cols}${trophy}</div><p class="muted small">Numbers are playoff seeds. Winners bracket only.</p>` : '<p class="muted">No playoff games in the data.</p>'}
+        </div>`;
+    },
+
     stats() {
       const top = (arr, n, fn) => `<ol class="rank">${arr.slice(0, n).map((x) => `<li>${fn(x)}</li>`).join('')}</ol>`;
       const tw = (x) => `${name(x.id)} <span class="muted small">wk ${x.week}</span><span class="v">${f2(x.pts)}</span>`;
@@ -211,7 +280,7 @@
 
   // ---------- wiring
   function render() {
-    $('#tabs').innerHTML = tabs.filter(([k]) => k !== 'lineups' || A.lineups).map(([k, l]) => `<button data-tab="${k}" class="${k === state.tab ? 'on' : ''}">${l}</button>`).join('');
+    $('#tabs').innerHTML = tabs.filter(([k]) => (k !== 'lineups' || A.lineups) && (k !== 'history' || H.length)).map(([k, l]) => `<button data-tab="${k}" class="${k === state.tab ? 'on' : ''}">${l}</button>`).join('');
     $('#view').innerHTML = views[state.tab]();
     $('#title').textContent = data.name || 'Season Recap';
     $('#subtitle').textContent = `${data.season || ''} · ${A.teams.length} teams · ${A.weeks.length} regular season weeks`;
@@ -220,8 +289,16 @@
   document.addEventListener('click', (e) => {
     const tab = e.target.closest('[data-tab]');
     if (tab) { state.tab = tab.dataset.tab; location.hash = state.tab; render(); return; }
+    const hy = e.target.closest('[data-hy]');
+    if (hy) { state.histYear = +hy.dataset.hy; render(); $('#hist-detail').scrollIntoView({ behavior: 'smooth', block: 'nearest' }); return; }
     const lc = e.target.closest('[data-lt]');
     if (lc) { state.luTeam = +lc.dataset.lt; state.luWeek = +lc.dataset.lw; render(); $('#lu-detail').scrollIntoView({ behavior: 'smooth', block: 'nearest' }); return; }
+    const hs = e.target.closest('th[data-hs]');
+    if (hs) {
+      const [g, k] = hs.dataset.hs.split(':'), cur = state.hsort[g];
+      state.hsort[g] = { key: k, dir: cur && cur.key === k ? -cur.dir : (k === 'name' || k === 'team' || k === 'final' || k === 'reg' ? 1 : -1) };
+      render(); return;
+    }
     const so = e.target.closest('th[data-sort]');
     if (so) {
       const k = so.dataset.sort, cur = state.sort;
@@ -246,6 +323,17 @@
     data = d; A = a;
     state.swapScore = state.swapSched = a.table[0].id;
     state.h2hA = state.h2hB = null;
+    H = [];
+    const hist = window.LEAGUE_HISTORY || {};
+    Object.keys(hist).forEach((y) => {
+      try {
+        const hd = window.normalizeData(hist[y]); hd.season = hd.season || +y;
+        const ha = window.Stats.analyze(hd);
+        if (ha.champion != null) H.push({ season: +hd.season, A: ha });
+      } catch (err) { console.warn('Skipping history season ' + y + ': ' + err.message); }
+    });
+    if (a.champion != null && !H.some((x) => x.season === +d.season)) H.push({ season: +d.season, A: a });
+    H.sort((x, y) => y.season - x.season);
     showError('');
   }
 
